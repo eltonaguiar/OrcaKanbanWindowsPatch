@@ -68,14 +68,44 @@ except ImportError:
 
 `lock_file()` then takes `msvcrt.locking(fd, LK_NBLCK, 1)` and catches `(BlockingIOError, OSError)`.
 
-## 2. `os.O_DIRECTORY` / `os.O_NOFOLLOW` do not exist on Windows
+## 2. `os.O_DIRECTORY` / `O_NOFOLLOW` / `dir_fd` do not exist on Windows
 
-`cli/kanban_cli/images.py:22,60,127` — evaluated at **import** time, so the module raises at import
-and takes the CLI with it.
+`cli/kanban_cli/images.py:22,60,90,127` — the first three are evaluated at **import** time, so the
+module raises at import and takes the CLI with it. Line 90 is inside `open_folder()`, so it kills
+every `note --image`:
 
-**Fix.** `getattr(os, "O_DIRECTORY", 0)`, `getattr(os, "O_NOFOLLOW", 0)`,
-`getattr(os, "O_NONBLOCK", 0)`. The flags are an extra hardening on POSIX; absent, the existing
-path checks still run.
+```
+  File "…/kanban_cli/commands.py", line 223, in cmd_note
+  File "…/kanban_cli/images.py", line 124, in added_images
+  File "…/kanban_cli/images.py", line 90, in open_folder
+AttributeError: module 'os' has no attribute 'O_DIRECTORY'
+```
+
+**Why the flags alone are not enough.** Lines 22, 60 and 127 are only the constants. The whole
+image path is built on `dir_fd=`: `os.mkdir(name, dir_fd=fd)` at 95, `os.open(name, dir_fd=fd)` at
+98 and 128, `os.unlink(name, dir_fd=fd)` at 166, `os.rmdir(name, dir_fd=fd)` at 168. Windows has no
+`dir_fd` at all, and `os.open(<a folder>, os.O_RDONLY)` — the stand-in a flag shim needs — is
+`PermissionError [Errno 13]` on this host. Substituting `getattr(os, "O_DIRECTORY", 0)` therefore
+gets you a CLI that imports and a `--image` that still dies.
+
+**Fix.** `open_folder()` keeps its POSIX body and, where `os.O_DIRECTORY` is missing, walks joined
+paths instead, resolving each step and refusing any that is a symlink or resolves anywhere but to
+itself (a Windows *junction* is not a symlink to `os.path.islink`, which is why the resolve is
+needed). `in_folder()`/`dir_of()` then supply the argument pair `os.open`/`os.unlink`/`os.rmdir`
+want, so the POSIX call sites stay single. A refused step ends as
+`kanban: files/<board>/<card> is a symlink or junction, not a plain folder; nothing was changed`
+rather than a traceback, and the board is not written.
+
+Verified on Windows 10.0.26300 / CPython 3.11.9 against a throwaway `KANBAN_HOME`:
+
+| case | result |
+|---|---|
+| `note proj-1 "n" --image icon.png` | `proj-1: noted`; copy at `files/proj/proj-1/<hex>.png` |
+| `show proj-1` | lists `image: <store>\\files/proj/proj-1/<hex>.png` |
+| `delete proj-1` | copy and `files/proj/proj-1/` removed, `files/proj` left |
+| `files/<board>` replaced by a junction | refused with the message above; target folder empty; card has no `images` |
+| `note` without `--image` | unaffected |
+| POSIX (WSL, CPython 3.12) same suite | identical results, including the symlink refusal |
 
 ## 3. cp1252 file I/O — `UnicodeEncodeError` on any non-Latin card
 
@@ -345,7 +375,7 @@ two cannot drift when Orca rewrites the launcher.
 |---|---|
 | `cli/kanban` | 5 — UTF-8 stdio |
 | `cli/kanban_cli/storage.py` | 1, 3, 4 — `fcntl`/`msvcrt`, UTF-8, `os.replace` retry |
-| `cli/kanban_cli/images.py` | 2 — `getattr(os, "O_*", 0)` |
+| `cli/kanban_cli/images.py` | 2 — `O_*` shims plus a joined-path `open_folder` for the missing `dir_fd` |
 | `src/agents.ts` | 6 — skip `0o022` on win32 |
 | `src/send.ts` | 7, 8, 9 — drive paths in the prompt, CLI discovery, Windows `::` selector |
 | `src/worker.ts` | 10 — call site passes the raw CLI path |

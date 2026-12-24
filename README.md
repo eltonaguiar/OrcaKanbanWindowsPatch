@@ -41,7 +41,7 @@ patched/    the whole patched file, for reading or copying by hand
 |---|---|
 | `cli/kanban` | stdout is cp1252 → `UnicodeEncodeError` printing any non-Latin title |
 | `cli/kanban_cli/storage.py` | `import fcntl`; cp1252 file I/O; `os.replace` `PermissionError` |
-| `cli/kanban_cli/images.py` | `os.O_DIRECTORY` / `O_NOFOLLOW` absent → import-time crash |
+| `cli/kanban_cli/images.py` | `os.O_DIRECTORY` / `O_NOFOLLOW` / `dir_fd` absent → import-time crash, and `--image` dies at `open_folder()` |
 | `src/agents.ts` | `st.mode & 0o022` is always true on Windows → launcher never written |
 | `src/send.ts` | "Send to agent" rejects every `C:\…` path; the CLI is never found; the `::` selector rejects every Windows workspace id |
 | `src/worker.ts`, `src/send.test.ts` | the prompt builder refuses the raw path it is handed |

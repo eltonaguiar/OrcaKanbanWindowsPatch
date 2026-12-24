@@ -3,7 +3,8 @@ card's "images" list names it ({"note": <the note's place in "notes", from 0>, "
 the store>}). Notes stay plain strings, so a CLI that does not know images reads the same board.
 
 Every folder on the way is opened without following symlinks, and files are made and removed through
-the open folder, so nothing outside files/ is ever written or deleted."""
+the open folder, so nothing outside files/ is ever written or deleted. Windows has neither
+O_DIRECTORY nor dir_fd, so there a folder is a joined path that is checked at every step instead."""
 
 import errno
 import json
@@ -84,9 +85,42 @@ def board_name(path):
     return name if in_store and valid_name(name) else None
 
 
+def in_folder(folder, name):
+    """The bare name for a folder held open as a directory (dir_fd, POSIX), the joined path for one
+    named by its path (Windows, which has no dir_fd)."""
+    return name if isinstance(folder, int) else os.path.join(folder, name)
+
+
+def dir_of(folder):
+    """The dir_fd for a folder held open as a directory, None for one named by its path."""
+    return folder if isinstance(folder, int) else None
+
+
 @contextmanager
 def open_folder(names, create=False):
     """The store's folder names[0]/names[1]/... as an open directory, never through a symlink."""
+    if not hasattr(os, "O_DIRECTORY"):
+        # Windows: no O_DIRECTORY to open a folder with and no dir_fd to work below it, so each step
+        # is a joined path, refused unless it is a folder and not a symlink before anything is made
+        # in or removed from it.
+        path = os.path.realpath(store())
+        for name in names:
+            above = path
+            path = os.path.join(above, name)
+            if create:
+                try:
+                    os.mkdir(path, 0o700)
+                except FileExistsError:
+                    pass
+            real = os.path.realpath(path)
+            # A junction is not a symlink to islink, so the step is also refused when it resolves
+            # anywhere but to itself.
+            if os.path.islink(path) or not os.path.isdir(path) or (
+                os.path.normcase(real) != os.path.normcase(os.path.join(above, name))
+            ):
+                raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), path)
+        yield path
+        return
     fd = os.open(store(), os.O_RDONLY | os.O_DIRECTORY)
     try:
         for name in names:
@@ -125,7 +159,7 @@ def added_images(path, target, sources):
             for data, ext in images:
                 name = f"{secrets.token_hex(8)}.{ext}"
                 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-                fd = os.open(name, flags, 0o600, dir_fd=folder)
+                fd = os.open(in_folder(folder, name), flags, 0o600, dir_fd=dir_of(folder))
                 made.append("/".join((*names, name)))
                 with os.fdopen(fd, "wb") as f:
                     f.write(data)
@@ -134,6 +168,11 @@ def added_images(path, target, sources):
         yield
     except BaseException as e:
         drop_unnamed(path, made)
+        if isinstance(e, NotADirectoryError):
+            sys.exit(
+                f"kanban: {FILES}/{names[1]}/{names[2]} is a symlink or junction, not a plain "
+                "folder; nothing was changed"
+            )
         if isinstance(e, OSError):
             sys.exit(f"kanban: could not save the note with its image ({e})")
         raise
@@ -163,9 +202,9 @@ def drop_unnamed(path, images):
             continue
         try:
             with open_folder(parts[:3]) as folder:
-                os.unlink(parts[3], dir_fd=folder)
+                os.unlink(in_folder(folder, parts[3]), dir_fd=dir_of(folder))
             with open_folder(parts[:2]) as above:
-                os.rmdir(parts[2], dir_fd=above)
+                os.rmdir(in_folder(above, parts[2]), dir_fd=dir_of(above))
         except OSError as e:
             if e.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
                 print(f"kanban: could not remove {store()}/{image} ({e})", file=sys.stderr)
