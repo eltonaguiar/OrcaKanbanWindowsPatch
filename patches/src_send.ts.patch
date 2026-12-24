@@ -1,0 +1,45 @@
+--- a/src/send.ts
++++ b/src/send.ts
+@@ -42,13 +42,20 @@
+ }
+ 
+ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+-/** A path a shell reads as one plain word: no space, quote, `$`, backtick or other metacharacter. */
+-const PLAIN_PATH = /^~?[A-Za-z0-9._/+@-]+$/
++/** A path a shell reads as one plain word: no space, quote, `$`, backtick or other metacharacter.
++ * `:` and `/` are allowed for a Windows drive path, which is written with forward slashes. */
++const PLAIN_PATH = /^~?[A-Za-z0-9._/+@:-]+$/
+ 
+-/** The CLI path as the prompt shows it: the home folder as `~`. */
++/** The path as a prompt shows it: forward slashes everywhere (a Windows `\` is an escape to some
++ * shells, and CMD, PowerShell and bash all read `C:/x/y` as one word), and the home folder as `~`
++ * where the shell expands it. */
+ export function shownPath(cli: string, home: string = homedir()): string {
++  const p = cli.replace(/\\/g, '/')
++  // `~` is a shell expansion: Git Bash and PowerShell do it, CMD does not, so Windows keeps the
++  // full path there.
++  if (process.platform === 'win32') return p
+   const h = home.replace(/\/+$/, '')
+-  return h && cli.startsWith(`${h}/`) ? `~${cli.slice(h.length)}` : cli
++  return h && p.startsWith(`${h}/`) ? `~${p.slice(h.length)}` : p
+ }
+ 
+ /** One line: `Board card <id>:`, the guide to run (`<cli> prime`), the command that shows the card,
+@@ -62,12 +69,14 @@
+   if (!NAME.test(board)) throw new Error(`Invalid board name: ${board}`)
+   if (!PLAIN_PATH.test(cli))
+     throw new Error(`The kanban CLI path ${cli} has characters a prompt cannot carry as one word`)
+-  // A store other than the default (KANBAN_HOME) is named in the command, as an absolute path.
+-  if (store !== undefined && (!isAbsolute(store) || !PLAIN_PATH.test(store)))
++  // A store other than the default (KANBAN_HOME) is named in the command, as an absolute path,
++  // written the way shownPath writes one.
++  const storeShown = store === undefined ? undefined : shownPath(store)
++  if (storeShown !== undefined && (!isAbsolute(store!) || !PLAIN_PATH.test(storeShown)))
+     throw new Error(
+       `The board store ${store} must be an absolute path a prompt can carry as one word`,
+     )
+-  const env = store === undefined ? '' : `KANBAN_HOME=${store} `
++  const env = storeShown === undefined ? '' : `KANBAN_HOME=${storeShown} `
+   return `Board card ${id}: first run ${env}${cli} prime and follow it, then ${env}${cli} --board ${board} show ${id} for the details. Keep the card in progress while we go back and forth. When the work is done and only my check is left, note what you did and how you tested it, then move the card to review.`
+ }
+ 

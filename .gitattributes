@@ -1,0 +1,3 @@
+# Byte-exact checkouts: a CRLF in a .patch breaks `git apply`, and the patched sources
+# have to match upstream bytes exactly.
+* -text

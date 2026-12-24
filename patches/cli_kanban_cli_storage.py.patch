@@ -1,0 +1,89 @@
+--- a/cli/kanban_cli/storage.py
++++ b/cli/kanban_cli/storage.py
+@@ -1,7 +1,11 @@
+ """Where boards live: the central store, the registry of folders, the board files, the write lock
+ and the tab placeholder each registered folder holds."""
+ 
+-import fcntl
++try:
++    import fcntl
++except ImportError:  # Windows: no fcntl; msvcrt.locking substitutes (exclusive only)
++    fcntl = None
++    import msvcrt
+ import json
+ import os
+ import re
+@@ -135,29 +139,49 @@
+ 
+ 
+ def load(path):
+-    with open(path) as f:
++    with open(path, encoding="utf-8") as f:
+         return json.load(f)
+ 
+ 
+ def write_json(path, data, prefix):
+     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=prefix)
+-    with os.fdopen(fd, "w") as f:
++    with os.fdopen(fd, "w", encoding="utf-8") as f:
+         json.dump(data, f, indent=2, ensure_ascii=False)
+         f.write("\n")
+-    os.replace(tmp, path)
++    # Windows refuses the swap while another process has the target open without
++    # FILE_SHARE_DELETE, which is what a reader of the board looks like there. The window is
++    # microseconds, so retry briefly instead of failing a write another agent must repeat.
++    for attempt in range(6):
++        try:
++            os.replace(tmp, path)
++            return
++        except PermissionError:
++            if attempt == 5:
++                os.unlink(tmp)
++                raise
++            time.sleep(0.02)
+ 
+ 
+ def lock_file(path, shared=False):
+     # Held until the process exits (or the returned file is closed), so load through save is one
+     # critical section. A shared lock lets other readers in and keeps writers out. Waits up to
+     # LOCK_WAIT seconds for another writer, then gives up instead of hanging.
+-    lock = open(path + ".lock", "a")
++    lock = open(path + ".lock", "a+b" if not fcntl else "a")
+     deadline = time.monotonic() + LOCK_WAIT
+     while True:
+         try:
+-            fcntl.flock(lock, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
++            if fcntl:
++                fcntl.flock(lock, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
++            else:
++                # Windows: msvcrt has no shared mode, so a shared lock degrades to exclusive.
++                lock.seek(0)
++                if os.fstat(lock.fileno()).st_size == 0:
++                    lock.write(b"0" if "b" in lock.mode else "0")
++                    lock.flush()
++                    lock.seek(0)
++                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+             return lock
+-        except BlockingIOError:
++        except (BlockingIOError, OSError):
+             if time.monotonic() >= deadline:
+                 sys.exit(
+                     f"kanban: another write held the board for {LOCK_WAIT}s; nothing was changed, try again"
+@@ -176,7 +200,7 @@
+     try:
+         fd = os.open(
+             os.path.join(folder, ".gitignore"),
+-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
++            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+             0o644,
+         )
+     except FileExistsError:
+@@ -241,7 +265,7 @@
+ def exact_file(path, text):
+     """Whether path is a regular file (not a symlink) holding exactly text."""
+     try:
+-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+     except OSError:
+         return False
+     with os.fdopen(fd, "rb") as f:

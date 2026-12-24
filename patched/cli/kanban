@@ -1,0 +1,54 @@
+#!/usr/bin/env -S python3 -I
+"""The kanban board CLI: the entry point. The commands live in the kanban_cli package beside this
+file; `kanban help` prints the usage."""
+
+import os
+import sys
+
+
+def silence_stdout():
+    """Points stdout at /dev/null so the flush at interpreter shutdown cannot raise again."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
+def run():
+    # Isolated mode (-I) keeps the working folder, PYTHONPATH and the user site off sys.path. The
+    # package is found by this file's own resolved folder, and nothing else is added.
+    # Nothing is written into the plugin folder, whose content is checked against a lockfile hash.
+    sys.dont_write_bytecode = True
+    # Windows gives the std streams the console code page (cp1252 here), which cannot encode a card
+    # titled with any other script. The board is UTF-8, so print UTF-8 and let the console or the
+    # reader (the plugin's worker decodes UTF-8) map it.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    folder = os.path.dirname(os.path.realpath(__file__))
+    sys.path.insert(0, folder)
+    try:
+        from kanban_cli.cli import main
+    except ModuleNotFoundError as e:
+        if e.name is None or e.name.split(".")[0] != "kanban_cli":
+            raise
+        sys.exit(f"Agent Kanban's CLI is incomplete at {folder}; reinstall the plugin")
+
+    try:
+        main(sys.argv[1:])
+        # Flush here so a reader that closed the pipe fails inside this try.
+        sys.stdout.flush()
+    except BrokenPipeError:
+        silence_stdout()
+        sys.exit(1)
+    except BaseException:
+        # An error exit still flushes what was printed; a reader that is gone must not turn the
+        # flush at interpreter shutdown into a second error. The original exception goes on.
+        try:
+            sys.stdout.flush()
+        except BrokenPipeError:
+            silence_stdout()
+        raise
+
+
+if __name__ == "__main__":
+    run()
