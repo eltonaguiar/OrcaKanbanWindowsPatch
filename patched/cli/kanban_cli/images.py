@@ -115,8 +115,10 @@ def open_folder(names, create=False):
             real = os.path.realpath(path)
             # A junction is not a symlink to islink, so the step is also refused when it resolves
             # anywhere but to itself.
-            if os.path.islink(path) or not os.path.isdir(path) or (
-                os.path.normcase(real) != os.path.normcase(os.path.join(above, name))
+            if (
+                os.path.islink(path)
+                or not os.path.isdir(path)
+                or (os.path.normcase(real) != os.path.normcase(os.path.join(above, name)))
             ):
                 raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), path)
         yield path

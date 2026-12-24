@@ -6,7 +6,7 @@ upstream commit `e01837d4`), kept here until they land upstream.
 The plugin is broken on Windows in ways that all present as "the board is empty": the CLI cannot
 import, the launcher is never written, printing any non-Latin card title raises, **Send to agent**
 can never reach a chat, and the one launcher it does name is a `#!/bin/sh` script that CMD and
-PowerShell cannot run. Eleven fixes, each with the observed error and the verification run:
+PowerShell cannot run. Twelve fixes, each with the observed error and the verification run:
 
 **→ [WINDOWS-FIX.md](WINDOWS-FIX.md)**
 
@@ -48,6 +48,8 @@ patched/    the whole patched file, for reading or copying by hand
 | `src/send.ts` | "Send to agent" rejects every `C:\…` path; the CLI is never found; the `::` selector rejects every Windows workspace id |
 | `src/worker.ts`, `src/send.test.ts` | the prompt builder refuses the raw path it is handed; the skill text and prompts name the unrunnable script |
 | `src/testenv.ts`, `src/agents.test.ts` | the harness sets `HOME`, which Windows `homedir()` ignores, so every sandboxed test read the real profile and `agents.test.ts` aborted at load; its cases then asserted a POSIX tree |
+| `cli/kanban_cli/texts/__init__.py` | `prime` hands agents the extensionless script, single-quoted, which neither PowerShell nor CMD runs |
+| `src/cli.test.ts` | the `.cmd` the guide names, the POSIX script it still names there, an awkward path, and the `python -I` fallback |
 
 ## Status
 
@@ -58,7 +60,9 @@ patched/    the whole patched file, for reading or copying by hand
   board under `pwsh -NoProfile` (plain and piped), under `cmd /c`, returns the CLI's own exit code
   (3 → 3), and exits 1 with a message when the CLI is missing or there is no `python`. A caller's
   `KANBAN_HOME` still wins. The extensionless `kanban` still prints nothing and reports no exit code
-  under PowerShell — fix 11 is why agents are no longer handed that path.
+  under PowerShell — fix 11 is why agents are no longer handed that path, and fix 12 is why the
+  CLI's own `prime` guide now names the `.cmd` too: line 14 of `prime` on the real store, copied
+  verbatim into `pwsh` and into `cmd /c`, prints the board for both.
 - Plugin suite, `node:test` totals: pristine 1013 tests / 817 pass / 195 fail; patched 1090 / 866 /
   224. Both files that used to abort at load now run — `src/send.test.ts` (fix 10) and
   `src/agents.test.ts` (`USERPROFILE` beside `HOME` in `src/testenv.ts`) — which is where the extra

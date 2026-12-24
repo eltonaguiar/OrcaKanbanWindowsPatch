@@ -28,7 +28,7 @@
          if not stat.S_ISREG(os.fstat(fd).st_mode):
              sys.exit(f"kanban: --image {path} is not a file; nothing was changed")
          with os.fdopen(fd, "rb") as f:
-@@ -84,9 +85,42 @@
+@@ -84,9 +85,44 @@
      return name if in_store and valid_name(name) else None
  
  
@@ -62,8 +62,10 @@
 +            real = os.path.realpath(path)
 +            # A junction is not a symlink to islink, so the step is also refused when it resolves
 +            # anywhere but to itself.
-+            if os.path.islink(path) or not os.path.isdir(path) or (
-+                os.path.normcase(real) != os.path.normcase(os.path.join(above, name))
++            if (
++                os.path.islink(path)
++                or not os.path.isdir(path)
++                or (os.path.normcase(real) != os.path.normcase(os.path.join(above, name)))
 +            ):
 +                raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), path)
 +        yield path
@@ -71,7 +73,7 @@
      fd = os.open(store(), os.O_RDONLY | os.O_DIRECTORY)
      try:
          for name in names:
-@@ -124,8 +158,8 @@
+@@ -124,8 +160,8 @@
          with open_folder(names, create=True) as folder:
              for data, ext in images:
                  name = f"{secrets.token_hex(8)}.{ext}"
@@ -82,7 +84,7 @@
                  made.append("/".join((*names, name)))
                  with os.fdopen(fd, "wb") as f:
                      f.write(data)
-@@ -134,6 +168,11 @@
+@@ -134,6 +170,11 @@
          yield
      except BaseException as e:
          drop_unnamed(path, made)
@@ -94,7 +96,7 @@
          if isinstance(e, OSError):
              sys.exit(f"kanban: could not save the note with its image ({e})")
          raise
-@@ -163,9 +202,9 @@
+@@ -163,9 +204,9 @@
              continue
          try:
              with open_folder(parts[:3]) as folder:

@@ -1,0 +1,63 @@
+--- a/cli/kanban_cli/texts/__init__.py
++++ b/cli/kanban_cli/texts/__init__.py
+@@ -4,6 +4,7 @@
+ text on sizes, added to the cards part on a board whose sizes are on."""
+ 
+ import os
++import re
+ import shlex
+ import sys
+ 
+@@ -57,10 +58,33 @@
+     return "~/" + shlex.quote(text[2:]) if text.startswith("~/") else shlex.quote(text)
+ 
+ 
++# Windows, where a command is not a shell word: the launcher there is a .cmd, which needs forward
++# slashes and, with a space or a quote in its path, the call operator PowerShell alone has.
++WINDOWS = os.name == "nt"
++# What a Windows shell reads as one bare word: no space, quote, `$`, backtick or metacharacter.
++PLAIN = re.compile(r"^[A-Za-z0-9._/+@:-]+$")
++
++
++def ps_word(path):
++    """path as one PowerShell word: single-quoted, with a quote in it doubled."""
++    return "'" + path.replace("'", "''") + "'"
++
++
++def win_word(path):
++    r"""path as one word CMD and PowerShell both run: forward slashes, whose backslash neither shell
++    then has to read as an escape, bare while every character in it is plain, and else behind the
++    call operator, the one quoting of an awkward path CMD has no form of."""
++    path = path.replace("\\", "/")
++    return path if PLAIN.match(path) else "& " + ps_word(path)
++
++
+ def agent_cli():
+     """The command agents run: the launcher Agent Kanban writes in the store (<store>/bin/kanban),
+     which follows the plugin wherever it is loaded from; the cli folder's own kanban while there is
+-    none."""
++    none. On Windows it is the .cmd the plugin writes beside it, because neither PowerShell nor CMD
++    runs the extensionless script the POSIX launcher is."""
++    if WINDOWS:
++        return windows_cli()
+     launcher = os.path.join(store(), "bin", "kanban")
+     if os.path.isfile(launcher):
+         return shell_word(launcher)
+@@ -68,6 +92,17 @@
+     return (f"KANBAN_HOME={shlex.quote(home)} " if home else "") + shell_word(ENTRY)
+ 
+ 
++def windows_cli():
++    """agent_cli() on Windows: the .cmd beside the script, or, until the plugin has written the pair
++    at its first start, python running this CLI the way that .cmd does. The .cmd carries the store
++    it was written for, so python needs KANBAN_HOME in front of it when the caller chose one."""
++    cmd = os.path.join(store(), "bin", "kanban.cmd")
++    if os.path.isfile(cmd):
++        return win_word(cmd)
++    home = os.environ.get("KANBAN_HOME")
++    return (f"$env:KANBAN_HOME={ps_word(home)}; " if home else "") + "python -I " + win_word(ENTRY)
++
++
+ def board_cli(path):
+     """The command agents run for the board in path: agent_cli() with --board <name> when path is a
+     named board in the store with a registered folder, so the command works from any folder."""

@@ -1,0 +1,51 @@
+--- a/src/cli.test.ts
++++ b/src/cli.test.ts
+@@ -913,6 +913,48 @@
+ )
+ 
+ test(
++  'the guide names a forward-slash .cmd on Windows, which both shells run, and the script itself on POSIX',
++  { skip },
++  () => {
++    const { top, home, root } = tree()
++    mkdirSync(join(home, 'bin'), { recursive: true })
++    // The module answers for the platform it runs on, so the test drives its one switch instead.
++    const ask = (win: boolean, store: string): string => {
++      const harness =
++        'import json, sys\n' +
++        `sys.path.insert(0, ${JSON.stringify(dirname(CLI))})\n` +
++        'from kanban_cli import texts\n' +
++        `texts.WINDOWS = ${win ? 'True' : 'False'}\n` +
++        'sys.stdout.write(json.dumps(texts.agent_cli()))\n'
++      return JSON.parse(
++        execFileSync('python3', ['-I', '-c', harness], {
++          cwd: root,
++          env: isolatedEnv({ KANBAN_HOME: store }),
++          encoding: 'utf8',
++        }),
++      ) as string
++    }
++    writeFileSync(join(home, 'bin', 'kanban.cmd'), '@echo off\r\n')
++    writeFileSync(join(home, 'bin', 'kanban'), '#!/bin/sh\n')
++    // A plain path runs bare in CMD and PowerShell both, with forward slashes for the backslashes.
++    assert.equal(ask(true, home), join(home, 'bin', 'kanban.cmd').replace(/\\/g, '/'))
++    // POSIX is unchanged: the extensionless launcher, never the .cmd beside it.
++    assert.ok(!ask(false, home).includes('kanban.cmd'), ask(false, home))
++    assert.ok(ask(false, home).includes(join(home, 'bin', 'kanban')), ask(false, home))
++    // A space, or a quote doubled inside single quotes, needs the call operator PowerShell alone has.
++    const awkward = join(root, "it's a folder")
++    mkdirSync(join(awkward, 'bin'), { recursive: true })
++    writeFileSync(join(awkward, 'bin', 'kanban.cmd'), '@echo off\r\n')
++    const shown = join(awkward, 'bin', 'kanban.cmd').replace(/\\/g, '/').replace(/'/g, "''")
++    assert.equal(ask(true, awkward), `& '${shown}'`)
++    // Before the plugin writes the pair, python runs the CLI itself, with the store in front.
++    const fresh = join(top, 'fresh')
++    const own = CLI.replace(/\\/g, '/')
++    assert.equal(ask(true, fresh), `$env:KANBAN_HOME='${fresh}'; python -I ${own}`)
++  },
++)
++
++test(
+   'add without a model adds the card and says on stderr how to set one, through the launcher and the board name',
+   { skip },
+   () => {

@@ -1,4 +1,4 @@
-# Agent Kanban on Windows — eleven fixes
+# Agent Kanban on Windows — twelve fixes
 
 Target: `lucas-caribe/agent-kanban` **0.14.0**, upstream commit `e01837d4eefd03ad53a6cdb89fd3645c47b5860a`.
 Host: Windows 10.0.26300, Node v26.15.1, CPython 3.11.9, Git Bash. Orca 1.4.321.
@@ -385,6 +385,89 @@ line. With the bare path it works either way, and nothing the launcher emits dep
 `%*` still splits on spaces, as it does for any batch file; a card title with spaces needs quotes at
 the call site. Unchanged from the shell launcher's contract, which also requires quoting.
 
+## 12. The guide hands agents a path neither shell runs
+
+`cli/kanban_cli/texts/__init__.py` — fix 11 makes the plugin *write* a launcher both shells can run,
+and makes `src/worker.ts` *name* it in the skill text and the prompts. But the CLI prints its own
+guide: `kanban prime`, the first thing an agent reads, builds its command line from `agent_cli()` in
+the Python package, which knew only the POSIX launcher. On Windows the guide therefore said:
+
+```
+guide line 14 :   'C:\Users\zerou\.local\share\agent-kanban\bin\kanban' show <id>, then work it as below.
+```
+
+Two problems in one line: the extensionless `#!/bin/sh` script, and `shlex.quote`'s single quotes,
+which PowerShell reads as a string, not a command. Pasted as it stands:
+
+```
+PS> 'C:\Users\zerou\.local\share\agent-kanban\bin\kanban' --board Home list
+Unexpected token 'board' in expression or statement.
+The '--' operator works only on variables or on properties.
+
+CMD> 'C:\Users\zerou\.local\share\agent-kanban\bin\kanban' --board Home list
+The filename, directory name, or volume label syntax is incorrect.
+
+PS> & 'C:\Users\zerou\.local\share\agent-kanban\bin\kanban' --board Home list
+Cannot run a document in the middle of a pipeline.
+```
+
+The same text reaches every prompt and every `show` footer, because `board_cli()` appends
+`--board <name>` to `agent_cli()`.
+
+**The fix.** `agent_cli()` answers for the platform it runs on. On Windows `windows_cli()` names
+`<store>/bin/kanban.cmd` — the file fix 11 writes — through `win_word()`, which turns `\` into `/`
+and leaves the path bare while every character in it is ordinary. `& '<path>'` is kept for a path
+with a space or a quote in it, the only form PowerShell accepts there; CMD cannot run such a path at
+all, and needs no form of it. Until the `.cmd` exists — the window before the plugin's first start
+writes the pair — the guide falls back to `python -I "<entry>"`, and puts
+`$env:KANBAN_HOME='<store>';` in front of it when the caller chose a store, because the `.cmd` is
+what normally carries the store.
+
+**Verified on the host.** The guide's own line, read out of `prime` and then run verbatim:
+
+```
+$ python -I <dev>/cli/kanban prime        # line 14
+  C:/Users/zerou/.local/share/agent-kanban/bin/kanban.cmd show <id>, then work it as below.
+
+pwsh> C:/Users/zerou/.local/share/agent-kanban/bin/kanban.cmd --board Home list
+Home
+  Home-62  progress  omp   FavCreators user2 list truncated 113 creators to 50
+  Home-63  progress  main  FavCreators shows few users and intermittent DB status
+LASTEXITCODE: 0
+
+CMD>  C:/Users/zerou/.local/share/agent-kanban/bin/kanban.cmd --board Home list
+Home
+  Home-62  progress  omp   FavCreators user2 list truncated 113 creators to 50
+  Home-63  progress  main  FavCreators shows few users and intermittent DB status
+```
+
+Which form each shell accepts, measured against a real `kanban.cmd` copied to a store whose path has
+a space and to one whose path has an apostrophe:
+
+| path | bare, forward slashes | `& '<path>'` |
+|---|---|---|
+| `C:/Users/zerou/.local/share/…` — both shells | runs | runs in PowerShell; CMD: `& was unexpected at this time.` |
+| `C:/Users/zerou/kan ban/bin/kanban.cmd` — pwsh | `The term 'C:/Users/zerou/kan' is not recognized` | runs |
+| `C:/Users/zerou/kan ban/bin/kanban.cmd` — CMD | `is not recognized as an internal or external command` | `& was unexpected at this time.` |
+| `C:/Users/zerou/it's a store/bin/kanban.cmd` — pwsh | `The string is missing the terminator: '.` | runs |
+| `C:/Users/zerou/it's a store/bin/kanban.cmd` — CMD | `is not recognized as an internal or external command` | `& was unexpected at this time.` |
+
+So the plain path — every real store — stays bare, which both shells run, and the call operator
+appears only where it is the sole thing that works. Forward slashes matter: a backslash path is one
+word to CMD, but some shells read `\` as an escape, and `C:/x/y.cmd` is one word to all three.
+`send.ts` already emits the same shape for the same reason, so this is the repo's existing
+convention rather than a second one.
+
+POSIX is untouched: the guide's whole 79-line output is byte-identical before and after, because the
+Windows branch is behind `WINDOWS = os.name == "nt"` and the launcher, fallback and quoting on POSIX
+still go through `shell_word()`.
+
+A new case in `src/cli.test.ts` pins all four answers (bare `.cmd` with forward slashes; POSIX
+naming the script and not the `.cmd`; `& '<path>'` with the quote doubled; the `python -I` fallback
+with `$env:KANBAN_HOME` in front). It drives the module's `WINDOWS` flag through a `python3 -I -c`
+harness, so it asserts both platforms wherever it runs, and it passes on Linux and on the Windows
+host.
+
 ---
 
 ## Verification
@@ -531,6 +614,8 @@ the two cannot drift. `kanban` on Windows resolves to the `.cmd` (see fix 11).
 | `src/send.test.ts` | 10 — the `~/` case and the `::C:\…` selectors pinned |
 | `src/testenv.ts` | the harness `HOME`: `USERPROFILE` too, which is the one Windows `homedir()` reads |
 | `src/agents.test.ts` | the POSIX assumptions: derived `~/` paths, the `.cmd` name, win32 skips, the link fixture |
+| `cli/kanban_cli/texts/__init__.py` | 12 — the guide names the `.cmd`, forward-slashed, that both shells run |
+| `src/cli.test.ts` | 12 — the Windows `.cmd`, the POSIX script, an awkward path and the `python -I` fallback |
 
 MIT, same as upstream. `patched/` is the whole file, `patches/` is a unified diff against
 `e01837d4`.

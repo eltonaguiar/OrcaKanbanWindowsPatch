@@ -265,7 +265,9 @@ def remove_placeholder(root):
 def exact_file(path, text):
     """Whether path is a regular file (not a symlink) holding exactly text."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(
+            path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
     except OSError:
         return False
     with os.fdopen(fd, "rb") as f:
