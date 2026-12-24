@@ -153,6 +153,109 @@ rewrite.
 
 ---
 
+## 8. `findOrcaCli` has no Windows candidate: `canChat` is always false
+
+`src/send.ts` — before a chat can be offered, the worker must find Orca's command line. Every
+candidate was POSIX-shaped:
+
+```ts
+const candidates = [
+  env.ORCA_CLI_COMMAND,
+  env.ORCA_CLI_BIN_DIR && join(env.ORCA_CLI_BIN_DIR, 'orca'),
+  platform === 'linux' && env.ORCA_USER_DATA_PATH && join(env.ORCA_USER_DATA_PATH, 'linux-orca-cli-shim', 'orca'),
+  platform === 'linux' && join(home, '.config', 'orca', 'linux-orca-cli-shim', 'orca'),
+]
+for (const c of candidates) if (c && isAbsolute(c) && !SCREEN_READERS.includes(c) && usable(c)) return c
+if (platform !== 'win32') return null          // <- Windows returned here, always
+```
+
+On Windows neither variable is usable: Orca *empties* `ORCA_CLI_COMMAND` for a local session, sets
+`ORCA_CLI_BIN_DIR` on every platform **except** win32, and the worker's own PATH holds no
+`resources\bin` (its log prints the PATH it was given). So the loop never matched and the function
+returned `null` on the one platform where the panel exists: **Send to agent** could never offer a
+chat; only the host's "launch a terminal" path worked.
+
+**Fix.** Derive the CLI from the running binary, and keep PATH as the developer-build fallback:
+
+```ts
+const beside = p.join(p.dirname(execPath), 'resources', 'bin')   // …\Programs\orca\resources\bin
+const own = ['orca.exe', 'orca.cmd'].map((n) => p.join(beside, n)).find(usable)
+return own ?? orcaOnPath(env, usable)
+```
+
+`orca.exe` is tried first because `execFile` refuses a `.cmd` (Node ≥ 18.20). What makes this exact
+rather than a guess: the worker *is* `…\Programs\orca\Orca.exe`, so `resources/bin` is its own
+sibling — confirmed in the worker log as
+`orca CLI: C:/Users/…/Programs/orca/resources/bin/orca.exe`.
+
+---
+
+## 9. `worktreeSelector` refuses every Windows workspace id
+
+`src/send.ts` — a chat targets `id:<workspaceId>`, and every workspace id on Windows is
+`<repo>::C:\Users\…`. The selector was validated with:
+
+```ts
+/^[A-Za-z0-9-]+::\/\S.*$/          // a POSIX path after `::`, mandatory
+```
+
+So every send to an existing chat or a new agent threw *"Orca's command line cannot name
+workspace …"* before the CLI ran. Both spellings are real ids to Orca —
+`orca worktree show --worktree "id:<repo>::C:\Users\…"` **and** the `C:/Users/…` form both answer
+`{ok: true}` — so the regex now takes either:
+
+```ts
+/^[A-Za-z0-9-]+::(?:[A-Za-z]:[\\/]|\/)\S.*$/
+```
+
+Backslashes are passed through verbatim: the host API's workspace id is the backslash form, and
+rewriting it is what made the lookup fail.
+
+---
+
+## 10. The prompt builder validates the raw path and kills the send test file
+
+`src/send.ts` — `buildPrompt()` interpolates the CLI path into a shell command and refuses one that
+is not a single plain word. It validated its argument **as given**, while a Windows path is a
+backslash path until `shownPath()` runs:
+
+```ts
+if (!PLAIN_PATH.test(cli)) throw new Error(`The kanban CLI path ${cli} has characters …`)
+…
+return `… first run ${env}${cli} prime …`          // <- and emits the rewritten form
+```
+
+Any caller holding the raw `C:\…\bin\kanban` was refused. That is the worker (`shownPath()` wrapped
+it at the call site) *and* `src/send.test.ts`, which builds its constant prompt at module scope:
+
+```
+Error: The kanban CLI path C:\…\Temp\kanban-send-store-RDl41p\bin\kanban has characters a
+       prompt cannot carry as one word
+    at buildPrompt (src\send.ts:71:18)
+    at <anonymous> (src\send.test.ts:373:23)
+```
+
+A module-scope throw aborts the whole file, so **on Windows `send.test.ts` contributed zero tests**;
+its 46 cases were invisible in every earlier count here and in the pristine tree.
+
+**Fix.** `buildPrompt` normalises its own argument — it validates and emits the same shown form — and
+the worker call site drops its redundant wrapper:
+
+```ts
+const cliShown = shownPath(cli)
+if (!PLAIN_PATH.test(cliShown)) throw new Error(…)
+```
+
+**Same class, two more host-bound assertions.** With the file finally loading, two cases failed for
+reading `process.platform` instead of the platform they were describing:
+
+- `shownPath()` now takes `platform` (default `process.platform`); the `~` case passes `'linux'`.
+- `findOrcaCli()` joined its POSIX candidates with the host `path.join`, so on Windows it produced
+  `\opt\shim\orca` and then refused it as non-absolute. It now joins with `win32` or `posix` to
+  match the `platform` argument (the win32 PATH scan always uses `win32`).
+
+---
+
 ## Verification
 
 Each line is an observed run on the host above, not an inference.
@@ -192,16 +295,35 @@ rejected as before: The kanban CLI path /x/kan ban has characters a prompt canno
 rejected as before: The kanban CLI path /x/$(id) has characters a prompt cannot…
 ```
 
-**No regressions in the plugin's own suite** (`orca plugin test .`)
+**No regressions in the plugin's own suite** (`orca plugin test .`, run on both trees back to back)
 
 ```
-pristine 0.14.0 : 817 pass / 195 fail
-patched         : 817 pass / 195 fail
+pristine 0.14.0 : 817 pass / 391 fail
+patched         : 830 pass / 477 fail
 ```
 
-The 195 failures are pre-existing and unrelated: the test harness spawns an extensionless `python3`
-stub, which Windows cannot execute (`spawn …\python3 ENOENT`). Identical counts on both trees is the
-point — these patches add no failures.
+The counts differ **only** because `src/send.test.ts` now loads: fix 10 removed the module-scope
+throw, which adds 13 passes and exposes the 46 cases that had never run. Every one of those 46 fails
+on the same pre-existing cause as its neighbours — the harness writes an extensionless `python3`
+stub, which Windows cannot execute (`spawn …\python3 ENOENT`). Diffing failure names
+pristine-vs-patched leaves **zero** new failures outside that class. The suite cannot go green on
+Windows without fixing the harness (out of scope for a plugin patch).
+
+**Send to agent, end to end** (`kanban.sendPreview` then `kanban.send` through the worker)
+
+```
+PREVIEW ok, canChat: True targets: 25
+TARGET:  new:omp:<workspace>::C:\Users\zerou\orca\projects\Home
+SEND rc: 0
+  "ok": true, "started": { "surface": "chat", "delivery": "delivered" }
+card  -> progress
+session -> {"kind":"chat","via":"sent","agent":"omp","chat":"1bd11d7c-…"}
+orca agent list -> 'Home-48 scratch: send path probe'  omp  working
+worker log      -> orca CLI: C:/Users/…/Programs/orca/resources/bin/orca.exe
+```
+
+Before fixes 8–10 the preview answered `canChat: false` and a send threw the workspace-selector
+error, so this is the first run of the whole path on Windows.
 
 **Launcher and shells**
 
@@ -225,7 +347,9 @@ two cannot drift when Orca rewrites the launcher.
 | `cli/kanban_cli/storage.py` | 1, 3, 4 — `fcntl`/`msvcrt`, UTF-8, `os.replace` retry |
 | `cli/kanban_cli/images.py` | 2 — `getattr(os, "O_*", 0)` |
 | `src/agents.ts` | 6 — skip `0o022` on win32 |
-| `src/send.ts` | 7 — drive paths in the send prompt |
+| `src/send.ts` | 7, 8, 9 — drive paths in the prompt, CLI discovery, Windows `::` selector |
+| `src/worker.ts` | 10 — call site passes the raw CLI path |
+| `src/send.test.ts` | 10 — the `~/` case and the `::C:\…` selectors pinned |
 
 MIT, same as upstream. `patched/` is the whole file, `patches/` is a unified diff against
 `e01837d4`.

@@ -4,8 +4,8 @@ Working Windows patches for the Orca **Agent Kanban** plugin (`lucas-caribe.agen
 upstream commit `e01837d4`), kept here until they land upstream.
 
 The plugin is broken on Windows in ways that all present as "the board is empty": the CLI cannot
-import, the launcher is never written, and printing any non-Latin card title raises. Seven fixes,
-each with the observed error and the verification run:
+import, the launcher is never written, printing any non-Latin card title raises, and **Send to
+agent** can never reach a chat. Ten fixes, each with the observed error and the verification run:
 
 **→ [WINDOWS-FIX.md](WINDOWS-FIX.md)**
 
@@ -43,16 +43,19 @@ patched/    the whole patched file, for reading or copying by hand
 | `cli/kanban_cli/storage.py` | `import fcntl`; cp1252 file I/O; `os.replace` `PermissionError` |
 | `cli/kanban_cli/images.py` | `os.O_DIRECTORY` / `O_NOFOLLOW` absent → import-time crash |
 | `src/agents.ts` | `st.mode & 0o022` is always true on Windows → launcher never written |
-| `src/send.ts` | "Send to agent" rejects every `C:\…` path |
+| `src/send.ts` | "Send to agent" rejects every `C:\…` path; the CLI is never found; the `::` selector rejects every Windows workspace id |
+| `src/worker.ts`, `src/send.test.ts` | the prompt builder refuses the raw path it is handed |
 
 ## Status
 
 - Verified on Windows 10.0.26300 / Orca 1.4.321 / Node 26 / CPython 3.11.9: CLI, worker path,
-  Git Bash, CMD, UTF-8 round-trip. Plugin suite identical to pristine (817 pass / 195 fail — those
-  195 are the POSIX-only test harness, not these patches).
+  Git Bash, CMD, UTF-8 round-trip, and **Send to agent end to end** — preview `canChat: true`,
+  `kanban.send` → `delivery: "delivered"`, card moved to progress, live chat on `orca agent list`.
+- Plugin suite: pristine 817 pass / 391 fail, patched 830 / 477. The difference is entirely
+  `src/send.test.ts` loading again (fix 10) and exposing 46 cases that had never run; every one of
+  them fails on the suite's own `python3 ENOENT` stub, and **zero** failures are new in any other
+  class. The harness cannot go green on Windows — no extensionless `python3` stub is executable.
 - Not yet upstreamed. Upstream is MIT, same as this repo's copy of its licence.
-- Not verified: clicking **Send to agent** end to end in the panel (the prompt builder is unit-run
-  against the real launcher path; the delivery step was not exercised).
 
 Linux and macOS are unaffected by every patch: each is either a platform guard or adds an argument
 POSIX already accepted.

@@ -1,0 +1,42 @@
+--- a/src/send.test.ts
++++ b/src/send.test.ts
+@@ -86,14 +86,19 @@ test('the prompt carries only the card id, the board name and the CLI path, neve
+ 
+ test('the CLI path shows the home folder as ~', () => {
+   assert.equal(
+-    shownPath('/home/me/Documents/agent-kanban/cli/kanban', '/home/me'),
++    shownPath('/home/me/Documents/agent-kanban/cli/kanban', '/home/me', 'linux'),
+     '~/Documents/agent-kanban/cli/kanban',
+   )
+-  assert.equal(shownPath('/home/meant/cli/kanban', '/home/me'), '/home/meant/cli/kanban')
++  assert.equal(shownPath('/home/meant/cli/kanban', '/home/me', 'linux'), '/home/meant/cli/kanban')
+   assert.equal(
+-    shownPath('/opt/orca/plugins/kanban/cli/kanban', '/home/me/'),
++    shownPath('/opt/orca/plugins/kanban/cli/kanban', '/home/me/', 'linux'),
+     '/opt/orca/plugins/kanban/cli/kanban',
+   )
++  // Windows keeps the full path: CMD expands no `~`.
++  assert.equal(
++    shownPath('C:\\Users\\me\\AppData\\Roaming\\orca\\kanban', 'C:\\Users\\me', 'win32'),
++    'C:/Users/me/AppData/Roaming/orca/kanban',
++  )
+ })
+ 
+ const ws = (id: string, path: string): Ws => ({ id, name: basename(path), path })
+@@ -1298,6 +1303,16 @@ test('the launch helpers: selectors, arguments and the answer', () => {
+     worktreeSelector('71f265e5-644d-409f-b987-49bd4813c783::/home/me/code/app'),
+     'id:71f265e5-644d-409f-b987-49bd4813c783::/home/me/code/app',
+   )
++  // A Windows workspace id keeps its backslashes: `orca worktree show` answers it as it is.
++  assert.equal(
++    worktreeSelector('3bfb5153-ce06-483f-b92a-bcea9b9f4e56::C:\\Users\\me\\projects\\Home'),
++    'id:3bfb5153-ce06-483f-b92a-bcea9b9f4e56::C:\\Users\\me\\projects\\Home',
++  )
++  // A drive path spelled with forward slashes (what a prompt shows) is a workspace id too.
++  assert.equal(
++    worktreeSelector('3bfb5153-ce06-483f-b92a-bcea9b9f4e56::C:/Users/me/projects/Home'),
++    'id:3bfb5153-ce06-483f-b92a-bcea9b9f4e56::C:/Users/me/projects/Home',
++  )
+   assert.equal(
+     worktreeSelector('folder:00000000-0000-4000-8000-000000000000'),
+     'folder:00000000-0000-4000-8000-000000000000',

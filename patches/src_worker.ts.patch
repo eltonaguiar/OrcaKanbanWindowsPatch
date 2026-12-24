@@ -1,0 +1,28 @@
+--- a/src/worker.ts
++++ b/src/worker.ts
+@@ -808,6 +808,16 @@ export default function activate(
+   // working chat's turn). Always an argument array, on this machine's Orca: a paired server named
+   // in the environment is left out.
+   const orcaBin = (): string | null => (orcaCli === undefined ? findOrcaCli() : orcaCli)
++  // Said once at startup: Send to agent reaches a chat only through this binary, and "not found" in
++  // every log line is otherwise indistinguishable from a binary that is there but refuses.
++  {
++    const bin = orcaBin()
++    orca.log(
++      bin
++        ? `orca CLI: ${shownPath(bin)}`
++        : `orca CLI: not found (exec ${process.execPath}; PATH ${process.env.Path ?? process.env.PATH ?? '(unset)'})`,
++    )
++  }
+   async function orcaRun(args: string[], timeout: number): Promise<string> {
+     const bin = orcaBin()
+     if (!bin)
+@@ -902,7 +912,7 @@ export default function activate(
+       prompt: buildPrompt(
+         id,
+         board.name,
+-        shownPath(agentCli()),
++        agentCli(),
+         store === defaultStore({}) ? undefined : store,
+       ),
+     }
