@@ -1,6 +1,27 @@
 --- a/src/worker.ts
 +++ b/src/worker.ts
-@@ -808,6 +808,16 @@ export default function activate(
+@@ -44,6 +44,7 @@
+ import { chatListIdOf, fillsOf, listIdOf, liveOf, resumable, type HostAgent } from './live'
+ import { folderBelow, repoNameFromPath } from './repo'
+ import {
++  agentLauncher,
+   installSkill,
+   launcherPath,
+   removeSkill,
+@@ -276,9 +277,10 @@
+   // each skills folder, written and refreshed only while the person's stored choice is `on`. Each
+   // folder is handled on its own: one where something stands in the way is left alone, and the
+   // other still gets the skill.
+-  /** The CLI as agents call it: the launcher once it is written, else this plugin's own copy. */
++  /** The CLI as agents call it: the launcher once it is written, else this plugin's own copy. On
++   * Windows that is the `.cmd` one: a `#!/bin/sh` script cannot be run by CMD or PowerShell. */
+   const agentCli = (): string => {
+-    const launcher = launcherPath(home())
++    const launcher = agentLauncher(home())
+     return lstatOrNull(launcher)?.isFile() ? launcher : cli
+   }
+   /** Why the last write of the skill failed, by skills folder, until a write there succeeds or the
+@@ -808,6 +810,16 @@
    // working chat's turn). Always an argument array, on this machine's Orca: a paired server named
    // in the environment is left out.
    const orcaBin = (): string | null => (orcaCli === undefined ? findOrcaCli() : orcaCli)
@@ -17,7 +38,7 @@
    async function orcaRun(args: string[], timeout: number): Promise<string> {
      const bin = orcaBin()
      if (!bin)
-@@ -902,7 +912,7 @@ export default function activate(
+@@ -902,7 +914,7 @@
        prompt: buildPrompt(
          id,
          board.name,

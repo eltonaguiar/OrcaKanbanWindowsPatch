@@ -1,0 +1,80 @@
+--- a/src/agents.test.ts
++++ b/src/agents.test.ts
+@@ -24,7 +24,10 @@
+ import { writePython } from './testenv'
+ import * as main from './worker'
+ import {
++  agentLauncher,
+   installSkill,
++  launcherCmdPath,
++  launcherCmdText,
+   launcherPath,
+   launcherText,
+   SKILL_DESCRIPTION,
+@@ -181,6 +184,66 @@
+   assert.equal(out.stderr, 'Agent Kanban needs python3 on PATH\n')
+ })
+ 
++test('the cmd launcher names the same CLI the shell launcher does, one CRLF line each, and no store when the store is the default', () => {
++  const text = launcherCmdText('C:\\p\\cli\\kanban', 'C:\\s')
++  assert.match(text, /^@echo off\r\n/)
++  // CRLF on every line: a bare LF leaves the last character of a path in some CMD builds.
++  assert.ok(!/(^|[^\r])\n/.test(text), 'every line ends CRLF')
++  assert.ok(text.includes('set "CLI=C:\\p\\cli\\kanban"\r\n'))
++  assert.ok(text.includes('set "STORE=C:\\s"\r\n'))
++  // The exit status is the CLI's own: `%*` passes every argument through, and `exit /b %ERRORLEVEL%`
++  // on a line of its own reads it after python ran (inside a `( … )` block it would not).
++  assert.ok(text.includes('python -I "%CLI%" %*\r\nexit /b %ERRORLEVEL%\r\n'))
++  assert.ok(!/[(] .*& exit \/b/.test(text))
++  assert.ok(!/EnableDelayedExpansion/.test(text))
++  assert.ok(text.includes('exit /b 1\r\n'))
++  const plain = launcherCmdText('/x/cli/kanban')
++  assert.ok(!/set "STORE=/.test(plain))
++  assert.ok(!/KANBAN_HOME=/.test(plain))
++})
++
++test('on Windows the launcher is a .cmd beside the script, CMD runs it with the arguments and the store, and a missing CLI is exit 1', () => {
++  const { top, store, cli } = sandbox('kanban-launch-cmd-')
++  writeLauncher(store, cli, false)
++  const script = launcherPath(store)
++  const cmd = launcherCmdPath(store)
++  assert.ok(existsSync(script))
++  // Not Windows: no .cmd is written, and the POSIX script stays the launcher agents run.
++  if (process.platform !== 'win32') {
++    assert.ok(!existsSync(cmd))
++    assert.equal(agentLauncher(store, 'linux'), script)
++    assert.equal(agentLauncher(store, 'win32'), script)
++    return
++  }
++  assert.equal(readFileSync(cmd, 'utf8'), launcherCmdText(cli, store))
++  assert.equal(agentLauncher(store), cmd)
++  assert.equal(agentLauncher(store, 'linux'), script)
++  const run = (...args: string[]) =>
++    spawnSync('cmd.exe', ['/c', cmd, ...args], { encoding: 'utf8', env: { ...process.env } })
++  // The stand-in CLI is a shell script, so a real run needs a Python one.
++  const py = join(top, 'cli-py', 'kanban.py')
++  mkdirSync(dirname(py), { recursive: true })
++  writeFileSync(
++    py,
++    'import os, sys\nprint("arg:" + sys.argv[1])\nprint("home:" + os.environ.get("KANBAN_HOME", ""))\n',
++  )
++  writeFileSync(cmd, launcherCmdText(py, store))
++  const out = run('list')
++  assert.equal(out.status, 0, out.stdout + out.stderr)
++  assert.equal(out.stdout, `arg:list\r\nhome:${store}\r\n`)
++  // KANBAN_HOME in the caller's environment wins, as in the shell launcher.
++  const kept = spawnSync('cmd.exe', ['/c', cmd, 'where'], {
++    encoding: 'utf8',
++    env: { ...process.env, KANBAN_HOME: join(top, 'elsewhere') },
++  })
++  assert.match(kept.stdout, /home:.*elsewhere\r\n$/)
++  // A CLI that is gone says so and exits 1, rather than reporting success as the script does.
++  writeFileSync(cmd, launcherCmdText(join(top, 'gone', 'kanban'), store))
++  const missing = run('list')
++  assert.equal(missing.status, 1)
++  assert.match(`${missing.stdout}${missing.stderr}`, /CLI is missing at /)
++})
++
+ test("the launcher is written only in a bin folder of the user's that nobody else can write to", async () => {
+   const { store, cli } = sandbox('kanban-launch-perm-')
+   const bin = join(store, 'bin')

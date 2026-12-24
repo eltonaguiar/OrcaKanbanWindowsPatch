@@ -44,6 +44,7 @@ import { changedFields, withRev } from './rev'
 import { chatListIdOf, fillsOf, listIdOf, liveOf, resumable, type HostAgent } from './live'
 import { folderBelow, repoNameFromPath } from './repo'
 import {
+  agentLauncher,
   installSkill,
   launcherPath,
   removeSkill,
@@ -276,9 +277,10 @@ export default function activate(
   // each skills folder, written and refreshed only while the person's stored choice is `on`. Each
   // folder is handled on its own: one where something stands in the way is left alone, and the
   // other still gets the skill.
-  /** The CLI as agents call it: the launcher once it is written, else this plugin's own copy. */
+  /** The CLI as agents call it: the launcher once it is written, else this plugin's own copy. On
+   * Windows that is the `.cmd` one: a `#!/bin/sh` script cannot be run by CMD or PowerShell. */
   const agentCli = (): string => {
-    const launcher = launcherPath(home())
+    const launcher = agentLauncher(home())
     return lstatOrNull(launcher)?.isFile() ? launcher : cli
   }
   /** Why the last write of the skill failed, by skills folder, until a write there succeeds or the

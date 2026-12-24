@@ -21,6 +21,9 @@ import { basename, dirname, join, sep } from 'node:path'
 
 /** The launcher: the one path agents and prompts name, whichever folder the plugin is loaded from. */
 export const launcherPath = (store: string): string => join(store, 'bin', 'kanban')
+/** Its Windows counterpart. CMD and PowerShell cannot run a `#!/bin/sh` script: `& '<store>\bin\kanban'`
+ * prints nothing and reports success, and a pipeline or `Start-Process` refuses it outright. */
+export const launcherCmdPath = (store: string): string => join(store, 'bin', 'kanban.cmd')
 
 /** A word the shell takes as it is. */
 const quoted = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
@@ -47,6 +50,47 @@ export function launcherText(cli: string, store?: string): string {
   lines.push('exec python3 -I "$cli" "$@"', '')
   return lines.join('\n')
 }
+
+/** The `cmd` launcher's text: the counterpart of `launcherText` for CMD and PowerShell. Both are
+ * written from the same `cli` at each start, so they cannot point at different copies of the CLI.
+ * Windows paths go in as they are: `%CLI%` and `%~dp0` are CMD's own, never a shell's. */
+export function launcherCmdText(cli: string, store?: string): string {
+  return [
+    '@echo off',
+    'rem The kanban CLI of the Agent Kanban plugin loaded in Orca, for CMD and PowerShell, which cannot',
+    'rem run the `kanban` script beside this file. Agent Kanban writes both at each start. No blocks and',
+    'rem no delayed expansion: inside parentheses the %ERRORLEVEL% below would be read before python ran.',
+    `set "CLI=${cli}"`,
+    ...(store === undefined
+      ? []
+      : [`set "STORE=${store}"`, 'if not defined KANBAN_HOME set "KANBAN_HOME=%STORE%"']),
+    'if not exist "%CLI%" goto nobin',
+    // `python` first: on Windows `python3` is often the Microsoft Store stub, which opens the Store.
+    'where python >nul 2>nul',
+    'if errorlevel 1 goto trypython3',
+    'python -I "%CLI%" %*',
+    'exit /b %ERRORLEVEL%',
+    ':trypython3',
+    'where python3 >nul 2>nul',
+    'if errorlevel 1 goto nopython',
+    'python3 -I "%CLI%" %*',
+    'exit /b %ERRORLEVEL%',
+    ':nobin',
+    'echo Agent Kanban\'s CLI is missing at %CLI%; open Orca to restore it 1>&2',
+    'exit /b 1',
+    ':nopython',
+    'echo Agent Kanban needs python3 on PATH 1>&2',
+    'exit /b 1',
+    '',
+  ].join('\r\n')
+}
+
+/** The launcher an agent, a prompt or a terminal should run: the `.cmd` on Windows, which CMD and
+ * PowerShell execute, and the POSIX script everywhere else. */
+export const agentLauncher = (store: string, platform: string = process.platform): string =>
+  platform === 'win32' && lstatOrNull(launcherCmdPath(store))?.isFile()
+    ? launcherCmdPath(store)
+    : launcherPath(store)
 
 const lstatOrNull = (p: string) => {
   try {
@@ -98,6 +142,10 @@ export function writeLauncher(store: string, cli: string, defaultStore: boolean)
     )
   const file = launcherPath(store)
   replaceFile(file, launcherText(cli, defaultStore ? undefined : store), 0o755)
+  // Windows: the same launcher for CMD and PowerShell, next to the POSIX one. Written second, so a
+  // reader of the pair never finds a `.cmd` whose launcher is not there yet.
+  if (process.platform === 'win32')
+    replaceFile(launcherCmdPath(store), launcherCmdText(cli, defaultStore ? undefined : store), 0o755)
   return file
 }
 
