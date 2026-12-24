@@ -426,35 +426,64 @@ rejected as before: The kanban CLI path /x/kan ban has characters a prompt canno
 rejected as before: The kanban CLI path /x/$(id) has characters a prompt cannot…
 ```
 
-**The plugin's own suite, both trees back to back** (`orca plugin test .`, totals from the
+**The plugin's own suite, every tree back to back** (`orca plugin test .`, totals from the
 `node:test` summary)
 
 ```
-pristine 0.14.0 : 1013 tests, 819 pass, 194 fail
-patched         : 1069 tests, 844 pass, 225 fail
+pristine 0.14.0              : 1013 tests, 817 pass, 195 fail
+patched, before fix 11       : 1069 tests, 830 pass, 238 fail
+patched + the .cmd launcher  : 1089 tests, 855 pass, 234 fail
+patched + the test fixtures  : 1089 tests, 865 pass, 224 fail
 ```
 
-Read the patched totals alone and the patch looks like it breaks 31 tests; it does not, and the
+Read the patched totals alone and the patch looks like it breaks tests; it does not, and the
 per-file counts say where they come from:
 
 - `src/send.test.ts` aborted at **load** in the pristine tree — the module-scope `buildPrompt` throw
   above — so its 44 cases never registered. Fix 10 registers them, and all 44 fail on the suite's own
   stub, which writes an extensionless `python3` that Windows cannot execute (`spawn …\python3
-  ENOENT`; 70 of the patched tree's 225 failures carry that message).
-- `src/agents.test.ts` fails at **load on both trees** — 1 test, 1 fail, the same assertion — because
-  `testenv.ts` sets `HOME` for its sandbox while Windows `homedir()` reads `USERPROFILE`, so the
-  helper's `assert.equal(homedir(), home)` throws before any test registers. Running that one file
-  alone in a pristine copy reproduces it exactly, so it is pre-existing, not a regression of fix 11.
-  **That is why the two new cases were also run body-for-body from a standalone harness** against the
-  patched module — four cases, four passes: the text (CRLF, `CLI`, `STORE`, `%*` as one line with
-  `exit /b %ERRORLEVEL%`, one `setlocal`, no delayed expansion), a default store that assigns
-  neither variable, the `.cmd` CMD actually runs with an argument and the store, and a missing CLI
-  that exits 1 with its message.
+  ENOENT`). On the patched tree all 44 remaining `send.test.ts` failures are that one error.
+- `src/agents.test.ts` aborted at **load** too: `testenv.ts` set `HOME` for its sandbox while Windows
+  `homedir()` reads `USERPROFILE`, so `sandbox()`'s `assert.equal(homedir(), …)` threw before any
+  test registered. Setting `USERPROFILE` beside `HOME` (below) lets the file run; two of its cases
+  then failed on the old launcher name, which fix 11 answers, and ten more on POSIX assumptions in
+  the tests themselves. All twelve are fixed in the tests; nothing under `src/` changed for them.
 - The rest is reach: with the CLI no longer dying at import, files that stopped at their first
   assertion now run the ones behind it — `cli*.test.ts` add ~90 assertion failures,
   `kanban.test.ts` 6→2, `archive.test.ts` 5→0, `frames.test.ts` 1→0, `worker.test.ts` 14→12.
 
-The suite cannot go green on Windows without fixing the harness (out of scope for a plugin patch).
+Diffing **failure names** pristine-vs-patched leaves zero new failures outside the `python3`-stub
+class, so nothing here is a regression of the patch. The suite cannot go green on Windows without
+fixing the harness stub (out of scope for a plugin patch).
+
+**The harness fix** — `src/testenv.ts`, three lines. `apply()` set `HOME` only; Windows `homedir()`
+reads `USERPROFILE`, so every sandboxed case read the real profile and `agents.test.ts`'s module-scope
+`assert.equal(homedir(), …)` aborted the file. Setting `USERPROFILE` beside `HOME` on `win32` (and
+leaving POSIX untouched) is what lets both files run at all — 76 more registered tests, and the
+`orcasdk` sandbox now actually isolates.
+
+**The ten `src/agents.test.ts` cases the .cmd launcher surfaced, and what each one was**
+
+None was a product defect; each was an assertion about a POSIX tree:
+
+- **Five compared hand-written `~/…` strings to `shownPath()`'s output.** Correct on Windows is the
+  full path: CMD does not expand `~`. Each literal is now `shownPath(join(home, ...))` (a `shownAt()`
+  helper beside `skillOf`), so the expectation is `~/…` on POSIX and `C:/…/home/…` on Windows, and
+  the POSIX text is unchanged.
+- **Two named `bin/kanban` where the worker now names `bin/kanban.cmd`.** `skillOf()` resolved the
+  launcher *on disk* before any mount had written one; it now answers for the pair a start writes
+  (`.cmd` on Windows), which is what `installAgents()` sees.
+- **Three are POSIX-launcher tests** (`sh` scripts, mode `0o755`, `chmod 0o555` → `EACCES`) that
+  Windows cannot run or report. They now return early on `win32`, as the `0o022` and `/usr` cases in
+  the same file already did; the `.cmd` counterpart above them spawns `cmd.exe /c` for real and
+  proves argument passthrough, `KANBAN_HOME` precedence and exit 1 on a missing CLI.
+- **One fixture made a directory link before its target existed**, which on Windows is a *file*
+  symlink: `statSync` reads through it but `realpathSync` throws `EPERM`, so `skillAt()` saw no copy
+  and the case asserted a state the fixture never built. The target folder is now made first. (The
+  same case also needed the `~/…` → `shownPath()` change above.)
+
+Verified after the last edit: the ten names gone, zero new failure names, `tsc --noEmit`, `eslint`
+and `prettier --check` clean.
 
 **Send to agent, end to end** (`kanban.sendPreview` then `kanban.send` through the worker)
 
@@ -500,6 +529,8 @@ the two cannot drift. `kanban` on Windows resolves to the `.cmd` (see fix 11).
 | `src/send.ts` | 7, 8, 9 — drive paths in the prompt, CLI discovery, Windows `::` selector |
 | `src/worker.ts` | 10, 11 — call site passes the raw CLI path; `agentCli()` names the `.cmd` |
 | `src/send.test.ts` | 10 — the `~/` case and the `::C:\…` selectors pinned |
+| `src/testenv.ts` | the harness `HOME`: `USERPROFILE` too, which is the one Windows `homedir()` reads |
+| `src/agents.test.ts` | the POSIX assumptions: derived `~/` paths, the `.cmd` name, win32 skips, the link fixture |
 
 MIT, same as upstream. `patched/` is the whole file, `patches/` is a unified diff against
 `e01837d4`.

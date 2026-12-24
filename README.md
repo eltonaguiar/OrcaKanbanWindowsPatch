@@ -47,6 +47,7 @@ patched/    the whole patched file, for reading or copying by hand
 | `src/agents.test.ts` | the `.cmd` text, the `.cmd` run under CMD, and the POSIX fallback |
 | `src/send.ts` | "Send to agent" rejects every `C:\…` path; the CLI is never found; the `::` selector rejects every Windows workspace id |
 | `src/worker.ts`, `src/send.test.ts` | the prompt builder refuses the raw path it is handed; the skill text and prompts name the unrunnable script |
+| `src/testenv.ts`, `src/agents.test.ts` | the harness sets `HOME`, which Windows `homedir()` ignores, so every sandboxed test read the real profile and `agents.test.ts` aborted at load; its cases then asserted a POSIX tree |
 
 ## Status
 
@@ -58,13 +59,13 @@ patched/    the whole patched file, for reading or copying by hand
   (3 → 3), and exits 1 with a message when the CLI is missing or there is no `python`. A caller's
   `KANBAN_HOME` still wins. The extensionless `kanban` still prints nothing and reports no exit code
   under PowerShell — fix 11 is why agents are no longer handed that path.
-- Plugin suite, `node:test` totals: pristine 1013 tests / 819 pass / 194 fail, patched 1069 / 844 /
-  225. The larger patched total is `src/send.test.ts` loading again (fix 10): its 44 cases had never
-  registered, and all 44 fail on the suite's own `python3 ENOENT` stub (70 of the 225 carry that
-  message). `src/agents.test.ts` fails at load on **both** trees — `testenv.ts` sets `HOME` while
-  Windows `homedir()` reads `USERPROFILE` — so fix 11's two cases were also run body-for-body from a
-  standalone harness, 4/4, alongside the real-store run below. The harness cannot go green on
-  Windows: no extensionless `python3` stub is executable.
+- Plugin suite, `node:test` totals: pristine 1013 tests / 817 pass / 195 fail; patched 1089 / 865 /
+  224. Both files that used to abort at load now run — `src/send.test.ts` (fix 10) and
+  `src/agents.test.ts` (`USERPROFILE` beside `HOME` in `src/testenv.ts`) — which is where the extra
+  76 tests come from. Every failure name that is new against the pristine tree is one of those 44
+  `send.test.ts` cases, and every one of them fails on the suite's own `python3 ENOENT` stub. The
+  harness cannot go green on Windows: no extensionless `python3` stub is executable (out of scope
+  for a plugin patch).
 - Not yet upstreamed. Upstream is MIT, same as this repo's copy of its licence.
 
 Linux and macOS are unaffected by every patch: each is either a platform guard or adds an argument

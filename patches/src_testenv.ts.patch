@@ -1,0 +1,12 @@
+--- a/src/testenv.ts
++++ b/src/testenv.ts
+@@ -27,6 +27,9 @@
+ 
+ function apply(env: Record<string, string | undefined>): void {
+   env.HOME = TEST_HOME
++  // Windows: os.homedir() reads USERPROFILE and ignores HOME, so without this every test would still
++  // read the person's own profile.
++  if (process.platform === 'win32') env.USERPROFILE = TEST_HOME
+   env.XDG_CONFIG_HOME = join(TEST_HOME, '.config')
+   env.XDG_DATA_HOME = join(TEST_HOME, '.local', 'share')
+   env.KANBAN_HOME = TEST_STORE
