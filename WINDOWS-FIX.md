@@ -433,7 +433,7 @@ rejected as before: The kanban CLI path /x/$(id) has characters a prompt cannot�
 pristine 0.14.0              : 1013 tests, 817 pass, 195 fail
 patched, before fix 11       : 1069 tests, 830 pass, 238 fail
 patched + the .cmd launcher  : 1089 tests, 855 pass, 234 fail
-patched + the test fixtures  : 1089 tests, 865 pass, 224 fail
+patched + the harness fix    : 1090 tests, 866 pass, 224 fail
 ```
 
 Read the patched totals alone and the patch looks like it breaks tests; it does not, and the
@@ -445,9 +445,9 @@ per-file counts say where they come from:
   ENOENT`). On the patched tree all 44 remaining `send.test.ts` failures are that one error.
 - `src/agents.test.ts` aborted at **load** too: `testenv.ts` set `HOME` for its sandbox while Windows
   `homedir()` reads `USERPROFILE`, so `sandbox()`'s `assert.equal(homedir(), …)` threw before any
-  test registered. Setting `USERPROFILE` beside `HOME` (below) lets the file run; two of its cases
-  then failed on the old launcher name, which fix 11 answers, and ten more on POSIX assumptions in
-  the tests themselves. All twelve are fixed in the tests; nothing under `src/` changed for them.
+  test registered. Setting `USERPROFILE` beside `HOME` (below) lets the file run. Its cases then
+  surfaced twelve failures: two named the launcher fix 11 renamed, and ten asserted a POSIX tree —
+  all twelve are fixed in the tests.
 - The rest is reach: with the CLI no longer dying at import, files that stopped at their first
   assertion now run the ones behind it — `cli*.test.ts` add ~90 assertion failures,
   `kanban.test.ts` 6→2, `archive.test.ts` 5→0, `frames.test.ts` 1→0, `worker.test.ts` 14→12.
@@ -459,7 +459,7 @@ fixing the harness stub (out of scope for a plugin patch).
 **The harness fix** — `src/testenv.ts`, three lines. `apply()` set `HOME` only; Windows `homedir()`
 reads `USERPROFILE`, so every sandboxed case read the real profile and `agents.test.ts`'s module-scope
 `assert.equal(homedir(), …)` aborted the file. Setting `USERPROFILE` beside `HOME` on `win32` (and
-leaving POSIX untouched) is what lets both files run at all — 76 more registered tests, and the
+leaving POSIX untouched) is what lets both files run at all — 77 more registered tests, and the
 `orcasdk` sandbox now actually isolates.
 
 **The ten `src/agents.test.ts` cases the .cmd launcher surfaced, and what each one was**

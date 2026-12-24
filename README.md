@@ -59,10 +59,10 @@ patched/    the whole patched file, for reading or copying by hand
   (3 → 3), and exits 1 with a message when the CLI is missing or there is no `python`. A caller's
   `KANBAN_HOME` still wins. The extensionless `kanban` still prints nothing and reports no exit code
   under PowerShell — fix 11 is why agents are no longer handed that path.
-- Plugin suite, `node:test` totals: pristine 1013 tests / 817 pass / 195 fail; patched 1089 / 865 /
+- Plugin suite, `node:test` totals: pristine 1013 tests / 817 pass / 195 fail; patched 1090 / 866 /
   224. Both files that used to abort at load now run — `src/send.test.ts` (fix 10) and
   `src/agents.test.ts` (`USERPROFILE` beside `HOME` in `src/testenv.ts`) — which is where the extra
-  76 tests come from. Every failure name that is new against the pristine tree is one of those 44
+  77 tests come from. Every failure name that is new against the pristine tree is one of those 44
   `send.test.ts` cases, and every one of them fails on the suite's own `python3 ENOENT` stub. The
   harness cannot go green on Windows: no extensionless `python3` stub is executable (out of scope
   for a plugin patch).
