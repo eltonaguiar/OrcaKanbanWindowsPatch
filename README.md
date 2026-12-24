@@ -17,10 +17,15 @@ Do **not** edit the installed plugin folder — Orca checks its content hash aga
 ```bash
 cp -r "$APPDATA/orca/plugins/lucas-caribe.agent-kanban/<hash>" "$HOME/dev-plugins/agent-kanban"
 cd "$HOME/dev-plugins/agent-kanban"
-for p in /path/to/this/repo/patches/*.patch; do patch -p1 < "$p"; done
+for p in /path/to/this/repo/patches/*.patch; do patch -p1 -s < "$p"; done
 orca plugin dev load "$HOME/dev-plugins/agent-kanban"
 orca plugin list          # expect: running, dev
 ```
+
+Use `patch` (Git for Windows ships one at `C:/Program Files/Git/usr/bin/patch.exe`), not `git apply`.
+With `core.autocrlf=true` — the Windows default — `git apply` rewrites the patched files to CRLF, which
+puts `\r` into Python and TypeScript sources. `patch -p1` reproduces `patched/` byte for byte; that is
+how these were verified. Or just copy the files from `patched/` over the copies in the dev plugin.
 
 Keep `publisher: "lucas-caribe"` in the copy's `orca-plugin.json`: that makes the dev plugin's key
 identical to the installed one, so it overrides the panel instead of adding a second one.
