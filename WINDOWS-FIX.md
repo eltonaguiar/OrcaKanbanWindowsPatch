@@ -513,11 +513,19 @@ rejected as before: The kanban CLI path /x/$(id) has characters a prompt cannot�
 `node:test` summary)
 
 ```
-pristine 0.14.0              : 1013 tests, 817 pass, 195 fail
-patched, before fix 11       : 1069 tests, 830 pass, 238 fail
-patched + the .cmd launcher  : 1089 tests, 855 pass, 234 fail
-patched + the harness fix    : 1090 tests, 866 pass, 224 fail
+pristine 0.14.0                     : 1013 tests, 818 pass, 195 fail
+patched, before fix 11              : 1069 tests, 830 pass, 238 fail
+patched + the .cmd launcher         : 1089 tests, 855 pass, 234 fail
+patched + the harness fix           : 1090 tests, 866 pass, 224 fail
++ fix 12, all twelve via patches    : 1091 tests, 867 pass, 224 fail
++ fix 12, the same on the dev tree  : 1091 tests, 867 pass, 224 fail
 ```
+
+The last two lines are one tree built two ways — a pristine `e01837d4` with `patch -p1` over
+`patches/` (which reproduces `patched/` byte for byte, 11 files of 11) and the dev fork it was cut
+from — so the patch set and the tree agree on the suite, not only on the diff. Diffing **failure
+names** pristine-vs-all-twelve gives 44 new, all in `src/send.test.ts`: the cases fix 10 registered
+and the harness's `python3` stub cannot spawn. Zero new names anywhere else.
 
 Read the patched totals alone and the patch looks like it breaks tests; it does not, and the
 per-file counts say where they come from:

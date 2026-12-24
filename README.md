@@ -34,7 +34,7 @@ identical to the installed one, so it overrides the panel instead of adding a se
 ## Layout
 
 ```
-patches/    unified diffs against upstream e01837d4, one per file (patch -p1)
+patches/    unified diffs against upstream e01837d4 — 11 files, 12 fixes (patch -p1)
 patched/    the whole patched file, for reading or copying by hand
 ```
 
