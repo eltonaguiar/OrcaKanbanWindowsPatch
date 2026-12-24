@@ -196,10 +196,23 @@ test('the cmd launcher names the same CLI the shell launcher does, one CRLF line
   assert.ok(text.includes('python -I "%CLI%" %*\r\nexit /b %ERRORLEVEL%\r\n'))
   assert.ok(!/[(] .*& exit \/b/.test(text))
   assert.ok(!/EnableDelayedExpansion/.test(text))
+  // One `setlocal`, so `CLI`, `STORE` and `KANBAN_HOME` do not outlive the run in the caller's
+  // environment; without it, a launcher invoked from a shell that was already open would leave a
+  // stale CLI behind after the plugin moved.
+  assert.equal(text.split('setlocal').length - 1, 1)
   assert.ok(text.includes('exit /b 1\r\n'))
   const plain = launcherCmdText('/x/cli/kanban')
   assert.ok(!/set "STORE=/.test(plain))
-  assert.ok(!/KANBAN_HOME=/.test(plain))
+  assert.ok(!/set "KANBAN_HOME=/.test(plain))
+  assert.ok(plain.includes('if not exist "%CLI%" goto nobin'))
+})
+
+test('with the default store the cmd launcher assigns neither STORE nor KANBAN_HOME, so the caller keeps its own', () => {
+  const text = launcherCmdText('C:\\p\\cli\\kanban')
+  assert.ok(!/set "STORE=/.test(text))
+  assert.ok(!/set "KANBAN_HOME=/.test(text))
+  // The CLI then reads its own default store, as it does under the shell launcher.
+  assert.ok(text.includes('set "CLI=C:\\p\\cli\\kanban"\r\n'))
 })
 
 test('on Windows the launcher is a .cmd beside the script, CMD runs it with the arguments and the store, and a missing CLI is exit 1', () => {

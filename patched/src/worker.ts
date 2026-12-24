@@ -46,7 +46,6 @@ import { folderBelow, repoNameFromPath } from './repo'
 import {
   agentLauncher,
   installSkill,
-  launcherPath,
   removeSkill,
   skillFolder,
   skillAt,

@@ -3,7 +3,7 @@
 // the CLI answered, so the tests drive them directly.
 import { accessSync, constants, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, posix, win32 } from 'node:path'
+import { basename, isAbsolute, posix, win32 } from 'node:path'
 import type { SendTarget, Started, Surface } from './protocol'
 /** An agent Orca can start: its id (what `agent.launch` and `--agent` take) and its name. */
 export type Agent = { id: string; name: string }

@@ -60,6 +60,9 @@ export function launcherCmdText(cli: string, store?: string): string {
     'rem The kanban CLI of the Agent Kanban plugin loaded in Orca, for CMD and PowerShell, which cannot',
     'rem run the `kanban` script beside this file. Agent Kanban writes both at each start. No blocks and',
     'rem no delayed expansion: inside parentheses the %ERRORLEVEL% below would be read before python ran.',
+    // A `setlocal`, or the `CLI` and `KANBAN_HOME` a run assigns stay in the caller's environment.
+    // Not `EnableDelayedExpansion`: nothing here needs it, and it would eat a `!` in an argument.
+    'setlocal',
     `set "CLI=${cli}"`,
     ...(store === undefined
       ? []
@@ -76,7 +79,7 @@ export function launcherCmdText(cli: string, store?: string): string {
     'python3 -I "%CLI%" %*',
     'exit /b %ERRORLEVEL%',
     ':nobin',
-    'echo Agent Kanban\'s CLI is missing at %CLI%; open Orca to restore it 1>&2',
+    "echo Agent Kanban's CLI is missing at %CLI%; open Orca to restore it 1>&2",
     'exit /b 1',
     ':nopython',
     'echo Agent Kanban needs python3 on PATH 1>&2',
@@ -145,7 +148,11 @@ export function writeLauncher(store: string, cli: string, defaultStore: boolean)
   // Windows: the same launcher for CMD and PowerShell, next to the POSIX one. Written second, so a
   // reader of the pair never finds a `.cmd` whose launcher is not there yet.
   if (process.platform === 'win32')
-    replaceFile(launcherCmdPath(store), launcherCmdText(cli, defaultStore ? undefined : store), 0o755)
+    replaceFile(
+      launcherCmdPath(store),
+      launcherCmdText(cli, defaultStore ? undefined : store),
+      0o755,
+    )
   return file
 }
 

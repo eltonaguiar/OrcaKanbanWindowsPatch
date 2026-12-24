@@ -44,6 +44,7 @@ patched/    the whole patched file, for reading or copying by hand
 | `cli/kanban_cli/storage.py` | `import fcntl`; cp1252 file I/O; `os.replace` `PermissionError` |
 | `cli/kanban_cli/images.py` | `os.O_DIRECTORY` / `O_NOFOLLOW` / `dir_fd` absent → import-time crash, and `--image` dies at `open_folder()` |
 | `src/agents.ts` | `st.mode & 0o022` is always true on Windows → launcher never written; the launcher it names is a shell script PowerShell cannot run |
+| `src/agents.test.ts` | the `.cmd` text, the `.cmd` run under CMD, and the POSIX fallback |
 | `src/send.ts` | "Send to agent" rejects every `C:\…` path; the CLI is never found; the `::` selector rejects every Windows workspace id |
 | `src/worker.ts`, `src/send.test.ts` | the prompt builder refuses the raw path it is handed; the skill text and prompts name the unrunnable script |
 
@@ -57,13 +58,13 @@ patched/    the whole patched file, for reading or copying by hand
   (3 → 3), and exits 1 with a message when the CLI is missing or there is no `python`. A caller's
   `KANBAN_HOME` still wins. The extensionless `kanban` still prints nothing and reports no exit code
   under PowerShell — fix 11 is why agents are no longer handed that path.
-- Plugin suite: pristine 817 pass / 391 fail, patched 830 / 477. The difference is entirely
-  `src/send.test.ts` loading again (fix 10) and exposing 46 cases that had never run; every one of
-  them fails on the suite's own `python3 ENOENT` stub, and **zero** failures are new in any other
-  class. The harness cannot go green on Windows — no extensionless `python3` stub is executable.
-  `src/agents.test.ts` still aborts at load on Windows for its own pre-existing reason (`sandbox()`
-  asserts `homedir() === $HOME`, and its stand-in CLI is a `#!/bin/sh` script), so fix 11's tests
-  there were proved against the emitted file instead — see WINDOWS-FIX.md §11.
+- Plugin suite, `node:test` totals: pristine 1013 tests / 819 pass / 194 fail, patched 1069 / 844 /
+  225. The larger patched total is `src/send.test.ts` loading again (fix 10): its 44 cases had never
+  registered, and all 44 fail on the suite's own `python3 ENOENT` stub (70 of the 225 carry that
+  message). `src/agents.test.ts` fails at load on **both** trees — `testenv.ts` sets `HOME` while
+  Windows `homedir()` reads `USERPROFILE` — so fix 11's two cases were also run body-for-body from a
+  standalone harness, 4/4, alongside the real-store run below. The harness cannot go green on
+  Windows: no extensionless `python3` stub is executable.
 - Not yet upstreamed. Upstream is MIT, same as this repo's copy of its licence.
 
 Linux and macOS are unaffected by every patch: each is either a platform guard or adds an argument
